@@ -1,0 +1,12 @@
+.git
+.github
+docs
+scripts
+test
+examples
+*.o
+*.log
+.env
+# committed build artifacts; the image compiles from source
+src/minidocker
+src/images
