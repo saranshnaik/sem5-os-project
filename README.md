@@ -1,246 +1,134 @@
 # MiniDocker
 
-A lightweight, small-scale **Docker-like container runtime** implemented in C on Linux as part of an Operating Systems course project. The project demonstrates core concepts involved in containerization, including filesystem/root filesystem handling, container execution, image creation, and command-line interfaces.
+A small Docker-like container runtime in C for Linux: it builds a tiny image from a C program and runs it in its own PID, mount and hostname namespaces.
+
+[![docker](https://github.com/saranshnaik/sem5-os-project/actions/workflows/docker.yml/badge.svg)](https://github.com/saranshnaik/sem5-os-project/actions/workflows/docker.yml)
+![C](https://img.shields.io/badge/language-C-blue)
+![Docker](https://img.shields.io/badge/docker-ready-2496ED)
+
+## Demo
+
+Output from the container image (build the sample image, list it, run it). The program inside the container sees itself as PID 1 with the custom hostname; the "Running image" line appears last only because stdout is piped when captured.
+
+```text
+Building image 'hello-world' from images/hello-world/Dockerfile.minidocker
+Compiling: gcc -static -o /tmp/minidocker_hello-world_app images/hello-world/hello.c
+Successfully built image 'hello-world'
+Binary 'app' available in image
+Available images:
+Images:
+images/hello-world
+Hello World from Minidocker Container!
+This is running from a custom container image
+Container PID: 1
+Container Hostname: minidocker-container
+Demonstration successful!
+Running image: hello-world
+Starting container with hostname: minidocker-container
+```
+
+A recorded GIF is not included yet: N/A.
+
+## Problem
+
+Docker feels like magic until you see how little the kernel needs to give a process its own world. This project, an Operating Systems course project, rebuilds the core idea in about 400 lines of C: a root filesystem, new namespaces, a hostname, and an "image" that is just a folder with a binary in it. It is an educational implementation, not a replacement for Docker.
 
 ## Features
 
-- Run containers from locally available images
-- Build images from a Dockerfile
-- List available images
-- Initialize a root filesystem
-- Configure a container hostname
-- Specify a custom root filesystem
-- Run commands in interactive mode
-- Custom command-line interface using `getopt_long`
-- Separate modules for containers, filesystems, and images
-- Makefile-based compilation
-
-## Technologies Used
-
-- **C**
-- **GNU/Linux**
-- **Make**
-- **POSIX/Linux system calls**
-- **getopt / getopt_long**
-
-## Project Structure
-
-```text
-MiniDocker/
-├── examples/
-├── images/
-├── src/
-│   ├── images/
-│   │   └── hello-world/bin/
-│   ├── Makefile
-│   ├── container.c
-│   ├── container.h
-│   ├── container.o
-│   ├── filesystem.c
-│   ├── filesystem.h
-│   ├── filesystem.o
-│   ├── image.c
-│   ├── image.h
-│   ├── image.o
-│   ├── main.c
-│   ├── main.o
-│   └── minidocker
-└── test/
-```
-
-The `examples/`, `images/`, and `test/` directories contain supporting examples, image-related files, and test material respectively.
-
-The `src/` directory contains the main implementation. The `.o` files and `minidocker` executable are generated build artifacts.
+- `run IMAGE_NAME`: run an image in new PID, mount and UTS (hostname) namespaces, chrooted into the image folder
+- `build DOCKERFILE_PATH IMAGE_NAME`: build an image from a minimal Dockerfile (it reads the `gcc` line and compiles a static binary)
+- `images`: list available images
+- Options: `--hostname`, `--rootfs`, `--interactive`, `--init-rootfs`, `--help`
+- Separate modules for containers, filesystems and images; Makefile build
 
 ## Architecture
 
-The implementation is divided into three main components:
-
-### Container Management
-
-```text
-container.c
-container.h
+```mermaid
+flowchart TD
+    CLI["main.c: run / build / images / options"] --> IMG["image.c: build_image, load_image, list_images"]
+    CLI --> CON["container.c: run_container, run_from_image"]
+    IMG -->|"gcc -static"| BIN[("images/NAME/bin/app")]
+    CON -->|"clone(CLONE_NEWNS | NEWUTS | NEWPID)"| CHILD[child process]
+    CHILD --> FS["filesystem.c: chroot into image folder"]
+    CHILD --> HOST[sethostname]
+    FS --> EXEC["execvp(entrypoint)"]
+    BIN -.-> FS
 ```
 
-Responsible for configuring and running containers, including options such as hostname, root filesystem, command, and interactive execution.
+`run_container()` calls `clone()` with three namespace flags. The child sets the hostname, chroots into the image folder and executes the entrypoint. Network setup is a placeholder that only prints a message. Images live in an `images/` folder relative to where you run the program.
 
-### Filesystem Management
+## Tech stack
 
-```text
-filesystem.c
-filesystem.h
-```
+| Part | Choice |
+|---|---|
+| Language | C (`-std=c99`), POSIX/Linux system calls (`clone`, `chroot`, `sethostname`) |
+| Build | `make`, `gcc` 14 (Debian trixie) |
+| Image | `debian:trixie-slim` + `gcc` (needed by `build`), about 394 MB |
+| CI | GitHub Actions: build + smoke test on push, pull request and monthly |
 
-Provides filesystem/root filesystem-related functionality used by the container runtime.
-
-### Image Management
-
-```text
-image.c
-image.h
-```
-
-Handles image-related operations, including building images and running containers from images.
-
-### Command-Line Interface
-
-```text
-main.c
-```
-
-Provides the main command-line interface and dispatches operations such as `run`, `build`, and `images`.
-
-## Commands
-
-### Run a Container
-
-Run a container from an existing image:
+## Quickstart (Docker)
 
 ```bash
-./minidocker run IMAGE_NAME
+git clone https://github.com/saranshnaik/sem5-os-project.git && cd sem5-os-project
+docker build -t minidocker .
+docker run --rm --user root --cap-add SYS_ADMIN --cap-add SYS_CHROOT --entrypoint sh minidocker -c "/app/minidocker build images/hello-world/Dockerfile.minidocker hello-world && /app/minidocker run hello-world"
 ```
 
-### Build an Image
+Git Bash on Windows rewrites `/app/...` paths; prefix the third command with `MSYS_NO_PATHCONV=1` there (PowerShell and Linux need nothing).
 
-Build an image using a Dockerfile:
+Why the extra flags: creating namespaces and chrooting need root with `SYS_ADMIN` and `SYS_CHROOT`. The image's default user is non-root (uid 10001), so plain `docker run --rm minidocker` (just `--help`) and `images` work without any extra privileges. No environment variables, keys or data are needed.
+
+Smoke test (checks `--help`, non-root default user, and the build + run session above):
 
 ```bash
-./minidocker build DOCKERFILE_PATH IMAGE_NAME
+sh scripts/smoke-test.sh
 ```
 
-### List Images
+## Local development (without Docker)
 
-List the available images:
-
-```bash
-./minidocker images
-```
-
-## Command-Line Options
-
-The program also supports the following options:
-
-```text
--h, --hostname HOSTNAME
--r, --rootfs PATH
--i, --interactive
-    --init-rootfs PATH
-    --help
-```
-
-Examples:
-
-```bash
-./minidocker --help
-```
-
-Initialize a root filesystem:
-
-```bash
-./minidocker --init-rootfs PATH
-```
-
-Run a command with a custom hostname:
-
-```bash
-./minidocker --hostname my-container COMMAND
-```
-
-Run with a custom root filesystem:
-
-```bash
-./minidocker --rootfs PATH COMMAND
-```
-
-Interactive execution can be enabled with:
-
-```bash
-./minidocker --interactive COMMAND
-```
-
-The exact behavior of these options depends on the implementation and the underlying Linux environment.
-
-## Building
-
-Clone the repository:
-
-```bash
-git clone <repository-url>
-cd MiniDocker
-```
-
-Navigate to the source directory:
+Needs a Linux machine, `gcc`, `make`, and root (or the capabilities above) to run containers.
 
 ```bash
 cd src
-```
-
-Compile the project using the provided Makefile:
-
-```bash
 make
-```
-
-This builds the `minidocker` executable and the required object files.
-
-To remove generated build artifacts, if supported by the Makefile:
-
-```bash
-make clean
-```
-
-## Running
-
-After compilation, the executable can be run from the `src/` directory:
-
-```bash
 ./minidocker --help
+./minidocker build ../images/hello-world/Dockerfile.minidocker hello-world
+sudo ./minidocker run hello-world
 ```
 
-For example:
+Other commands: `./minidocker images`, `./minidocker --hostname NAME COMMAND`, `./minidocker --rootfs PATH COMMAND`, `./minidocker --interactive COMMAND`, `./minidocker --init-rootfs PATH`. `make clean` removes build output.
 
-```bash
-./minidocker images
+## Project structure
+
+```text
+src/                container.c, filesystem.c, image.c, main.c (+ headers), Makefile
+images/hello-world/ sample image: Dockerfile.minidocker + hello.c
+examples/hello.c    sample program
+test/               test_container.sh (original manual test script)
+Dockerfile          multi-stage build, non-root default user
+scripts/smoke-test.sh          CI smoke test
+.github/workflows/docker.yml   CI
 ```
 
-or:
+The repository also contains compiled files (`src/*.o`, `src/minidocker`, `src/images/`). They are build output and are ignored by the Docker build.
 
-```bash
-./minidocker run hello-world
-```
+## Results / metrics
 
-## Linux Environment
+N/A: no evaluation. The smoke test shows the contained program running as PID 1.
 
-MiniDocker is designed around operating-system-level functionality and is intended to be used in a **Linux environment**. Some functionality may require appropriate permissions and Linux-specific system calls or filesystem features.
+## Limitations & roadmap
 
-It is not intended to be a production replacement for Docker. Instead, it is a small-scale educational implementation for understanding how container runtimes can be constructed from OS-level primitives.
+- Linux only; running a container needs root (or `SYS_ADMIN` + `SYS_CHROOT`). It is not tested on macOS or Windows without a Linux VM.
+- Isolation is partial: PID, mount and hostname namespaces plus `chroot`. No network, user or cgroup isolation, and no resource limits.
+- `build` understands only a tiny Dockerfile subset (a `gcc` line); the other lines are not interpreted.
+- Roadmap: network and user namespaces, cgroup limits, a real Dockerfile parser, layered images, remove committed build artifacts from the repository.
 
-## Learning Objectives
+## References
 
-The project demonstrates practical concepts related to:
+- Operating Systems course project (Linux process management, filesystem isolation, system programming in C).
+- Linux manual pages: `clone(2)`, `chroot(2)`, `namespaces(7)`.
+- Author: Saransh.
 
-- Operating-system process management
-- Filesystem isolation and root filesystems
-- Container configuration
-- Image management
-- Command execution
-- System-level programming in C
-- Linux command-line interfaces
-- Build systems and Makefiles
+## License
 
-## Project Status
-
-This project was developed as an **Operating Systems course project** to implement a simplified Docker-like environment and explore the underlying concepts behind containerization.
-
-## Course
-
-**Operating Systems**
-
-## Author
-
-**Saransh**
-
-## Purpose
-
-The project was developed as an academic implementation of a lightweight container runtime, with the goal of understanding the operating-system concepts behind containerization rather than reproducing the complete functionality of Docker.
+No license granted; all rights reserved.
