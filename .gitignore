@@ -1,0 +1,19 @@
+# Allowlist: everything is ignored unless listed here.
+/*
+!/.gitignore
+!/.gitattributes
+!/.dockerignore
+!/.github/
+!/Dockerfile
+!/README.md
+!/examples/
+!/images/
+!/scripts/
+!/src/
+!/test/
+
+# Inside src/: only sources and the Makefile (no build output)
+/src/*
+!/src/*.c
+!/src/*.h
+!/src/Makefile
