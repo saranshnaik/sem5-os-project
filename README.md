@@ -31,7 +31,7 @@ A recorded GIF is not included yet: N/A.
 
 ## Problem
 
-Docker feels like magic until you see how little the kernel needs to give a process its own world. This project, an Operating Systems course project, rebuilds the core idea in about 400 lines of C: a root filesystem, new namespaces, a hostname, and an "image" that is just a folder with a binary in it. It is an educational implementation, not a replacement for Docker.
+Docker feels like magic until you see how little the kernel needs to give a process its own world. This project, an Operating Systems course project, rebuilds the core idea in about 470 lines of C: a root filesystem, new namespaces, a hostname, and an "image" that is just a folder with a binary in it. It is an educational implementation, not a replacement for Docker.
 
 ## Features
 
@@ -110,7 +110,7 @@ scripts/smoke-test.sh          CI smoke test
 .github/workflows/docker.yml   CI
 ```
 
-The repository also contains compiled files (`src/*.o`, `src/minidocker`, `src/images/`). They are build output and are ignored by the Docker build.
+`make` writes `src/*.o` and `src/minidocker`; `build` writes `src/images/`. All of these are build output, ignored by git and by the Docker build.
 
 ## Results / metrics
 
@@ -121,7 +121,7 @@ N/A: no evaluation. The smoke test shows the contained program running as PID 1.
 - Linux only; running a container needs root (or `SYS_ADMIN` + `SYS_CHROOT`). It is not tested on macOS or Windows without a Linux VM.
 - Isolation is partial: PID, mount and hostname namespaces plus `chroot`. No network, user or cgroup isolation, and no resource limits.
 - `build` understands only a tiny Dockerfile subset (a `gcc` line); the other lines are not interpreted.
-- Roadmap: network and user namespaces, cgroup limits, a real Dockerfile parser, layered images, remove committed build artifacts from the repository.
+- Roadmap: network and user namespaces, cgroup limits, a real Dockerfile parser, layered images.
 
 ## References
 
